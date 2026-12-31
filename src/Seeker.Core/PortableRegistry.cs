@@ -85,6 +85,8 @@ public static class PortableRegistry
             Save(data);
         }
     }
+    public static void DeleteValue(string path,string name)=>Delete(path,name,false);
+
     private static void Delete(string path, string name, bool required)
     {
         path = Strip(path);

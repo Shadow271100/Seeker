@@ -9,7 +9,7 @@ AppName=Seeker Test
 AppId={{ECA09836-C7C1-4B91-9580-6A0E5F8C7A10}
 AppName=Seeker
 #endif
-AppVersion=1.0.0
+AppVersion=1.0.1
 AppPublisher=Seeker
 DefaultDirName={autopf}\Seeker
 AppendDefaultDirName=no
@@ -24,7 +24,7 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\artifacts\installer
-OutputBaseFilename=Seeker-1.0.0-Setup
+OutputBaseFilename=Seeker-1.0.1-Setup
 UninstallDisplayIcon={app}\Seeker.exe
 SetupIconFile=..\docs\branding\seeker.ico
 Compression=lzma2/fast

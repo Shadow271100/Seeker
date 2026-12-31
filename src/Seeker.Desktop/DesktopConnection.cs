@@ -46,6 +46,26 @@ internal sealed class DesktopConnection : IAsyncDisposable
     }
     internal static readonly SelectionScoreCache Scores = new(()=>ConnectionOptimizer.Network)
     {
+        LoadRecent=()=>
+        {
+            try
+            {
+                var json=PortableRegistry.GetValue(@"HKEY_CURRENT_USER\Software\Seeker","RecentSelectionReport",null) as string;
+                return string.IsNullOrEmpty(json)?null:System.Text.Json.JsonSerializer.Deserialize<StoredSelectionReport>(json,RecentJson);
+            }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or NotSupportedException){return null;}
+        },
+        SaveRecent=report=>
+        {
+            try { PortableRegistry.SetValue(@"HKEY_CURRENT_USER\Software\Seeker","RecentSelectionReport",
+                System.Text.Json.JsonSerializer.Serialize(report,RecentJson)); }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or NotSupportedException){}
+        },
+        DeleteRecent=()=>
+        {
+            try { PortableRegistry.DeleteValue(@"HKEY_CURRENT_USER\Software\Seeker","RecentSelectionReport"); }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
+        },
         LoadRanking=scope=>
         {
             try
@@ -64,6 +84,10 @@ internal sealed class DesktopConnection : IAsyncDisposable
             }
             catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
         }
+    };
+    private static readonly System.Text.Json.JsonSerializerOptions RecentJson=new()
+    {
+        NumberHandling=System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
     public static void RememberReport(IEnumerable<string> serverIds, IReadOnlyDictionary<string, double> scores,
         ScanReport report, DateTimeOffset now, EngineKind engine = EngineKind.Xray,
@@ -239,16 +263,21 @@ internal sealed class DesktopConnection : IAsyncDisposable
         probe.Automatic=!manual;
         probe.ForceSpeed=forceSpeed;
         if(profiles!=null) probe.ResolveProfile=s=>Resolve(s,profiles);
+        string? scope=ConnectionOptimizer.Network.Length==0 ? null : System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Network=ConnectionOptimizer.Network, Engine=profiles==null?hash:null, Tests,
+            PhysicalInterface=TestRoute==null?physicalInterface:null,
+            RouteId=TestRoute?.Id, RouteIndex=TestRoute?.Index,
+            Profiles=profiles?.OrderBy(p=>p.Key).Select(p=>new {p.Key,p.Value.Sha256}).ToArray()
+        });
+        if(scope!=null)scope=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(scope)));
+        Scores.UseContext(scope);
         return new ServerScanner(probe)
         {
             TrackRejections=shared==null, Adaptive=true, ForceSpeed=forceSpeed, DownloadTariff=Tests.DownloadTariff, UploadTariff=Tests.UploadTariff,
             BaselineCompleted = MainForm.RecordDirectTest,
             BaselineProbe = shared ?? Baseline,
-            CacheScope = ConnectionOptimizer.Network.Length==0 ? null : System.Text.Json.JsonSerializer.Serialize(new
-            {
-                Network=ConnectionOptimizer.Network, Engine=hash, Tests, physicalInterface, TestRoute,
-                Profiles=profiles?.OrderBy(p=>p.Key).Select(p=>p.Value.Sha256).ToArray()
-            }),
+            CacheScope = scope,
             SoftQuality = true,
             ManualFull=manual,
             MaxConcurrency = Tests.Parallel,

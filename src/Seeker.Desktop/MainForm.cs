@@ -1936,6 +1936,7 @@ internal sealed partial class MainForm : Form
                 var partial=new ServerSelectionPolicy{Adaptive=true,SoftQuality=true}.Select(report.Measurements,null,now,null,
                     priorities:priorities,baseline:report.Baseline);
                 DesktopConnection.Scores.UpdateRanking(group,partial.MeasuredScores??partial.Scores,true);
+                DesktopConnection.Scores.MergeReport(report,partial.MeasuredScores??partial.Scores,now,engine.Kind,priorities);
                 foreach (var id in group)
                 {
                     var measurement=report.Measurements.FirstOrDefault(m=>m.ServerId==id);

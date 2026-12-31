@@ -310,7 +310,7 @@ public sealed class HeadlessClient(IConnectionCoreFactory factory, ServerScanner
             DateTimeOffset? testedAt = null;
             if (!recover && scoreCache is not null &&
                 scoreCache.TryGetReport(enabled.Select(s => s.Id), DateTimeOffset.UtcNow, out var saved, priorities) &&
-                saved != null && (saved.Scores.Count>0 || enabled.Length>0 && enabled.All(s=>saved.Report.Measurements.Any(m=>m.ServerId==s.Id && m.RejectionReason!=null))) && (engines is null || engines.CanReuse(saved)))
+                saved != null && (saved.Scores.Count>0 || saved.Report.Measurements.Count>0) && (engines is null || engines.CanReuse(saved)))
             {
                 engines?.Restore(saved.Engine);
                 cachedScores = policy.Adaptive && saved.Scores.Count==0 ? null : saved.Scores;

@@ -1,6 +1,6 @@
 # Сборка
 
-Для Windows x64 установите .NET SDK 10 и PowerShell 7. Для установщика также нужны Inno Setup 6 и компилятор C# из .NET Framework 4.x. Для загрузки зафиксированных движков нужен GitHub CLI (`gh`).
+Для Windows x64 установите .NET SDK 10 и PowerShell 7. Для установщика также нужны Inno Setup 6 и компилятор C# из .NET Framework 4.x. Скрипт загружает движки с GitHub.
 
 Из корня репозитория запустите в PowerShell:
 

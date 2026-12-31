@@ -57,7 +57,7 @@ public interface IStreamingSpeedProfileProbe : ISustainedProfileProbe
 // Only completed, usable measurements are reused. Cancellation never writes an entry.
 internal static class ScanStageCache
 {
-    internal static readonly ConcurrentDictionary<(string Scope,string Id), (DateTimeOffset At,LatencySample? Ping,ServerMeasurement? Full)> Entries=new();
+    internal static readonly ConcurrentDictionary<(string Scope,string Id), (DateTimeOffset At,LatencySample? Ping,ServerMeasurement? Full,DirectNetworkBaseline? Baseline)> Entries=new();
     private static readonly object expiryGate=new();
     private static readonly Timer expiryTimer=new(_=>Expire(),null,Timeout.Infinite,Timeout.Infinite);
     private static DateTimeOffset nextExpiry=DateTimeOffset.MaxValue;
@@ -87,12 +87,12 @@ internal static class ScanStageCache
         }
     }
     internal static bool Fresh(DateTimeOffset at) => DateTimeOffset.UtcNow-at is var age && age>=TimeSpan.Zero && age<TimeSpan.FromMinutes(10);
-    internal static void Put((string Scope,string Id) key,LatencySample? ping,ServerMeasurement? full,DateTimeOffset? at=null)
+    internal static void Put((string Scope,string Id) key,LatencySample? ping,ServerMeasurement? full,DateTimeOffset? at=null,DirectNetworkBaseline? baseline=null)
     {
         if(Entries.Count>20000)foreach(var p in Entries.Where(p=>!Fresh(p.Value.At)))Entries.TryRemove(p.Key,out _);
         if(Entries.Count>40000)Entries.Clear();
         var measured=at??DateTimeOffset.UtcNow;
-        Entries[key]=(measured,ping,full);
+        Entries[key]=(measured,ping,full,baseline);
         Schedule(measured+TimeSpan.FromMinutes(10));
     }
 }
@@ -109,6 +109,15 @@ public sealed class ServerScanner(IProfileProbe probe)
         var selected=ids.ToHashSet(StringComparer.Ordinal);
         foreach(var key in ScanStageCache.Entries.Keys)
             if(selected.Contains(key.Id))ScanStageCache.Entries.TryRemove(key,out _);
+    }
+    internal static void RestoreStages(string scope,ScanReport report)
+    {
+        var now=DateTimeOffset.UtcNow;
+        foreach(var m in report.Measurements)
+            if(m.MeasuredAt<=now && now-m.MeasuredAt<TimeSpan.FromMinutes(10) &&
+                (m.SpeedMeasured && m.Complete || m.RejectionReason!=null) &&
+                report.Latencies.TryGetValue(m.ServerId,out var ping))
+                ScanStageCache.Put((scope,m.ServerId),ping,m,m.MeasuredAt,report.Baseline);
     }
     public bool TrackRejections {get;init;}
     public string? CacheScope { get; init; }
@@ -193,22 +202,30 @@ public sealed class ServerScanner(IProfileProbe probe)
             baseline=baseline.WithTariff(DownloadTariff,UploadTariff);
             progress?.Report(new("baseline", 1, 1));
         }
-        await Reference().ConfigureAwait(false);
+        // A new reference timestamp must not invalidate fresh server measurements.
+        // If every server is already complete, reuse its reference as well.
+        string? scope=CacheScope is {Length:>0} ? CacheScope : null;
+        var savedEntries=scope==null || ForceSpeed ? Array.Empty<(DateTimeOffset At,LatencySample? Ping,ServerMeasurement? Full,DirectNetworkBaseline? Baseline)>() : servers.Select(s=>
+            ScanStageCache.Entries.TryGetValue((scope,s.Id),out var entry) && ScanStageCache.Fresh(entry.At)
+                ? entry : default).ToArray();
+        if(servers.Length>0 && savedEntries.Length==servers.Length && savedEntries.All(e=>e.Full!=null) &&
+            (BaselineProbe==null || savedEntries[0].Baseline is { } savedBaseline && ScanStageCache.Fresh(savedBaseline.MeasuredAt)))
+            baseline=savedEntries[0].Baseline;
+        else await Reference().ConfigureAwait(false);
         var latency = new ConcurrentDictionary<string, LatencySample>();
         var results = new ConcurrentDictionary<string, ServerMeasurement>();
         var completedStages = new ConcurrentDictionary<string, DateTimeOffset>();
         var reusedAt = new ConcurrentDictionary<string, DateTimeOffset>();
         var speedProbe = probe is ISustainedProfileProbe { MaximumSpeedPayloadBytes: > 0 } enabledSpeed ? enabledSpeed : null;
         var readyForSpeed = new ConcurrentDictionary<string, ServerMeasurement>();
-        string? scope=CacheScope is {Length:>0} ? CacheScope+"|"+baseline?.MeasuredAt.UtcTicks : null;
-        bool Cached(string id,out (DateTimeOffset At,LatencySample? Ping,ServerMeasurement? Full) entry)
+        bool Cached(string id,out (DateTimeOffset At,LatencySample? Ping,ServerMeasurement? Full,DirectNetworkBaseline? Baseline) entry)
         {
             entry=default;
             return !ForceSpeed && scope!=null && ScanStageCache.Entries.TryGetValue((scope,id),out entry) && ScanStageCache.Fresh(entry.At);
         }
         void Remember(string id,LatencySample? ping,ServerMeasurement? full)
         {
-            if(scope!=null)ScanStageCache.Put((scope,id),ping,full);
+            if(scope!=null)ScanStageCache.Put((scope,id),ping,full,baseline:baseline);
         }
             static bool ValidSpeed(ServerMeasurement m) => m.SpeedMeasured &&
                 m.DownloadMbps is > 0 && double.IsFinite(m.DownloadMbps.Value) &&
@@ -475,7 +492,7 @@ public sealed class ServerScanner(IProfileProbe probe)
             if(results.TryGetValue(id,out var result) && latency.TryGetValue(id,out var ping))
             {
                 results[id]=result with { MeasuredAt=at };
-                if(scope!=null)ScanStageCache.Put((scope,id),ping,results[id],at);
+                if(scope!=null)ScanStageCache.Put((scope,id),ping,results[id],at,baseline);
             }
         if(network.Length>0 && network==ConnectionOptimizer.Network && !token.IsCancellationRequested)
         {

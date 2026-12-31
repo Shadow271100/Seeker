@@ -45,7 +45,11 @@ foreach ($engine in $engines) {
         }
         $archive = Join-Path $downloadDir $asset
         if (!(Test-Path -LiteralPath $archive)) {
-            Invoke-Checked 'gh' @('release','download',$version.version,'-R',$repo,'-p',$asset,'-D',$downloadDir)
+            $partial=$archive+'.partial'
+            try {
+                Invoke-WebRequest -Uri "https://github.com/$repo/releases/download/$($version.version)/$asset" -OutFile $partial -TimeoutSec 120
+                [IO.File]::Move($partial,$archive)
+            } finally { if([IO.File]::Exists($partial)){[IO.File]::Delete($partial)} }
         }
         if ($version.sha256 -and (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -ne $version.sha256) {
             throw "Archive hash mismatch: $asset"

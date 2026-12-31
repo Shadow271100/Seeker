@@ -4976,6 +4976,63 @@ Test("Reports expire from the oldest measurement without renewing reused results
     Require(cache.TryGetReport(["a"],now,out _));
     Require(!cache.TryGetReport(["a"],now+TimeSpan.FromMinutes(1),out _));
 });
+Test("Fresh reports survive restart and removing excluded servers", () =>
+{
+    StoredSelectionReport? disk=null;
+    var first=new SelectionScoreCache(()=>"network"){SaveRecent=r=>disk=r};
+    first.UseContext("scope");
+    var now=DateTimeOffset.UtcNow;
+    var a=new ServerMeasurement("a",now,true,20,1,10,1,0,ExternalIp:"192.0.2.1");
+    var b=a with {ServerId="b"};
+    first.StoreReport(["a","b"],new Dictionary<string,double>{{"a",80},{"b",70}},
+        new ScanReport([a,b],new Dictionary<string,LatencySample>()),now);
+    Require(disk!=null && disk.Report.Measurements.All(m=>m.ExternalIp==null));
+    var reopened=new SelectionScoreCache(()=>"network"){LoadRecent=()=>disk};
+    reopened.UseContext("scope");
+    Require(reopened.TryGetReport(["a"],now,out var result) && result!.Report.Measurements.Count==1 &&
+        result.Scores.Count==1 && result.MeasuredAt==now);
+    Require(!reopened.TryGetReport(["a"],now,out _,new Dictionary<string,int>{{"a",3}}));
+    var other=new SelectionScoreCache(()=>"network"){LoadRecent=()=>disk};
+    other.UseContext("other-scope");
+    Require(!other.TryGetReport(["a"],now,out _));
+    first.Clear(); reopened.Clear(); other.Clear();
+});
+Test("Changing direct reference timestamps does not repeat fresh server probes", () =>
+{
+    var probe=new CacheStageProbe();
+    var direct=new CountingDirect();
+    var server=XraySubscriptionImporter.FromLink("vless://11111111-2222-4333-8444-555555555555@example.com:443?security=tls");
+    var scanner=new ServerScanner(probe){CacheScope="reference-"+Guid.NewGuid(),Adaptive=true,BaselineProbe=direct};
+    scanner.ScanDetailedAsync([server],null).GetAwaiter().GetResult();
+    scanner.ScanDetailedAsync([server],null).GetAwaiter().GetResult();
+    Require(direct.Calls==1 && probe.Pings==1 && probe.Fulls==1 && probe.Speeds==1);
+});
+Test("Persisted reports restore per-server stages for partial tests", () =>
+{
+    var probe=new CacheStageProbe();
+    var direct=new CountingDirect();
+    var server=XraySubscriptionImporter.FromLink("vless://11111111-2222-4333-8444-555555555555@example.com:443?security=tls");
+    string scope="restart-"+Guid.NewGuid();
+    var scanner=new ServerScanner(probe){CacheScope=scope,Adaptive=true,BaselineProbe=direct};
+    var report=scanner.ScanDetailedAsync([server],null).GetAwaiter().GetResult();
+    report=report with {Baseline=report.Baseline! with
+    {
+        ExternalIp="192.0.2.1",
+        Latencies=new Dictionary<Uri,double>{{new Uri("https://example.com/"),40}}
+    }};
+    StoredSelectionReport? disk=null;
+    var cache=new SelectionScoreCache(()=>"network"){SaveRecent=r=>disk=
+        System.Text.Json.JsonSerializer.Deserialize<StoredSelectionReport>(System.Text.Json.JsonSerializer.Serialize(r))};
+    cache.UseContext(scope);
+    cache.StoreReport([server.Id],new Dictionary<string,double>{{server.Id,80}},report,DateTimeOffset.UtcNow);
+    Require(disk!=null);
+    ServerScanner.ForgetResults([server.Id]);
+    var reopened=new SelectionScoreCache(()=>"network"){LoadRecent=()=>disk};
+    reopened.UseContext(scope);
+    scanner.ScanDetailedAsync([server],null).GetAwaiter().GetResult();
+    Require(probe.Pings==1 && probe.Fulls==1 && probe.Speeds==1 && direct.Calls==1);
+    cache.Clear(); reopened.Clear();
+});
 Test("Paired site scoring balances directions and uses stability for close scores", () =>
 {
     static SustainedSpeedResult Rate(double mbps,double? variation=null) =>
