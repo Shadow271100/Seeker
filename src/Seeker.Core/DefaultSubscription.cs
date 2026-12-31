@@ -1,0 +1,1 @@
+namespace Seeker.Core;

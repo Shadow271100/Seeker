@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationIcon>../../docs/branding/seeker.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="WindowsTuning.ps1" LogicalName="Seeker.WindowsTuning" />
+    <EmbeddedResource Include="Assets/seeker-crystal-ring.png" LogicalName="Seeker.Branding.crystal-ring.png" />
+    <EmbeddedResource Include="../../docs/branding/seeker.ico" LogicalName="Seeker.Branding.seeker.ico" />
+    <EmbeddedResource Include="../../docs/branding/seeker-power-on.png" LogicalName="Seeker.Branding.power-on.png" />
+    <EmbeddedResource Include="../../docs/branding/seeker-power-off.png" LogicalName="Seeker.Branding.power-off.png" />
+    <EmbeddedResource Include="../../docs/branding/seeker-corner-left.png" LogicalName="Seeker.Branding.corner-left.png" />
+    <EmbeddedResource Include="../../docs/branding/seeker-corner-right.png" LogicalName="Seeker.Branding.corner-right.png" />
+    <PackageReference Include="AngleSharp" Version="1.11.4" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <ProjectReference Include="../Seeker.Core/Seeker.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+artifacts/
+.vs/
+*.user
+*.suo
+__pycache__/
+*.pyc
+data/
+temp/
+*.seeker
+*.log
